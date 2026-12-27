@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>CSV検索データベース</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0a2540">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CSV検索">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1a29);--ink:light-dark(#0a2540,#e8f1f8);--soft:light-dark(#566b80,#a3b7c9);--line:light-dark(#d9e2ea,#26394c);--head:light-dark(#e3f3fd,#17334d);--mark:light-dark(#ffd0de,#8c2348);--deep:#0a2540;--sky:#8fd3ff;--pink:#ff5c8a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button,select,.file{min-height:44px;border-radius:8px;cursor:pointer}
+:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:var(--deep);color:#fff;padding:calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 16px calc(16px + env(safe-area-inset-left));display:grid;gap:12px}
+.top,.find,.opts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+h1{font-size:20px;line-height:1.2;margin:0;font-weight:600}
+#name{color:var(--sky);font-size:14px;flex:1 1 140px;overflow-wrap:anywhere}
+.file{position:relative;display:inline-flex;align-items:center;padding:0 18px;background:var(--sky);color:var(--deep);font-weight:600}
+.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.file:focus-within{outline:3px solid var(--pink);outline-offset:2px}
+.ghost{background:none;border:1px solid #5d7c99;color:#fff;padding:0 14px}
+.box{flex:1 1 260px;position:relative}
+#q{width:100%;height:52px;border:0;border-radius:8px;background:#fff;color:#0a2540;padding:0 52px 0 16px;font-size:18px}
+#q::placeholder{color:#5f7488}
+#clear{position:absolute;right:4px;top:4px;width:44px;border:0;background:none;color:#0a2540;font-size:22px}
+.seg{display:inline-flex;border:1px solid #5d7c99;border-radius:8px;overflow:hidden}
+.seg label{position:relative;display:flex;align-items:center;min-height:42px;padding:0 14px;cursor:pointer;color:#fff}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.seg label:has(:checked){background:#fff;color:var(--deep);font-weight:600}
+.seg label:has(:focus-visible){outline:3px solid var(--pink);outline-offset:-3px}
+.find .seg label{min-height:50px}
+</style>
+<header>
+<div class="top"><h1>CSV検索データベース</h1><span id="name"></span>
+<button class="ghost" id="close" type="button" hidden>データを消す</button>
+<label class="file">CSVを開く<input id="file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain,text/comma-separated-values,text/tab-separated-values,application/vnd.ms-excel"></label></div>
+<div class="find"><div class="box"><input id="q" type="text" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="検索キーワード" placeholder="キーワード（スペースで区切って複数）"><button id="clear" type="button" aria-label="検索をクリア" hidden>×</button></div>
+<div class="seg" role="radiogroup" aria-label="検索方法"><label><input type="radio" name="mode" id="m-and" value="and" checked>AND すべて含む</label><label><input type="radio" name="mode" id="m-or" value="or">OR どれか含む</label></div></div>
+</header>
+<style>
+#bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);font-size:14px}
+#count{font-size:16px;flex:1 1 150px}#count b{font-size:26px;line-height:1;font-weight:600}
+#bar select,#bar button{background:var(--bg);border:1px solid var(--line);padding:0 10px;max-width:190px}
+#bar .seg{border-color:var(--line)}#bar .seg label{color:var(--ink)}#bar .seg label:has(:checked){background:var(--head)}
+#bar .chk{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer}.chk input{width:20px;height:20px;accent-color:#d92f62}
+#net{color:var(--soft)}
+#msg{margin:0;padding:10px 16px;background:var(--mark)}
+</style>
+<div id="bar"><span id="count" aria-live="polite"></span><span id="net" role="status"></span>
+<select id="col" aria-label="検索する列"></select>
+<div class="seg" role="radiogroup" aria-label="長い文字の表示"><label><input type="radio" name="fit" id="f-wrap" value="wrap" checked>折り返し</label><label><input type="radio" name="fit" id="f-shrink" value="shrink">縮小</label></div>
+<label class="chk"><input type="checkbox" id="hd" checked>1行目は見出し</label>
+<select id="enc" aria-label="文字コード"><option value="auto">文字コード 自動</option><option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS</option></select>
+<button id="save" type="button">結果をCSVで保存</button></div>
+<p id="msg" role="alert" hidden></p>
+<style>
+#wrap{flex:1;overflow:auto;padding-bottom:env(safe-area-inset-bottom);-webkit-overflow-scrolling:touch}
+table{border-collapse:separate;border-spacing:0;table-layout:fixed}
+th{position:sticky;top:0;z-index:1;background:var(--head);padding:0;text-align:left;border-bottom:2px solid #4aa9de}
+th button{width:100%;border:0;border-radius:0;background:none;text-align:left;padding:8px 10px;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;font-size:15px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.shrink td{vertical-align:middle}
+td.n{padding:0}td.n button{width:100%;border:0;background:none;color:var(--soft);font-size:13px;padding:0}
+tbody tr:hover{background:color-mix(in srgb,var(--head) 45%,transparent)}
+mark{background:var(--mark);color:inherit;border-radius:2px}
+#none{padding:56px 16px;text-align:center;font-size:18px}
+#pager{display:flex;justify-content:center;align-items:center;gap:14px;padding:8px 16px;border-top:1px solid var(--line)}
+#pager button{background:var(--bg);border:1px solid var(--line);padding:0 18px}button:disabled{opacity:.4;cursor:default}
+dialog{width:min(640px,calc(100% - 32px));max-height:85%;border:0;border-radius:12px;padding:0;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0a2540b3}
+.dh{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;background:var(--deep);color:#fff;padding:8px 16px;font-weight:600}
+dl{margin:0;padding:6px 18px 20px}dt{color:var(--soft);font-size:14px;margin-top:12px}dd{margin:0;font-size:17px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+#drop{position:fixed;inset:0;display:grid;place-items:center;background:#0a2540e6;color:#fff;font-size:26px;z-index:9;pointer-events:none}
+@media(max-width:600px){#bar{max-height:none;padding-block:6px}.find .seg{width:100%}.find .seg label{flex:1;justify-content:center}}
+</style>
+<div id="wrap" tabindex="0" aria-label="データの表"><table><colgroup id="cg"></colgroup><thead id="th"></thead><tbody id="tb"></tbody></table><div id="none" hidden></div></div>
+<div id="pager" hidden><button id="prev" type="button">前へ</button><span id="page"></span><button id="next" type="button">次へ</button></div>
+<dialog id="dlg" aria-label="行の詳細"><div class="dh"><span id="dt"></span><button class="ghost" id="dx" type="button">閉じる</button></div><dl id="dl"></dl></dialog>
+<div id="drop" hidden>ここにCSVを放して開く</div>
+<script>
+{
+const $=i=>document.getElementById(i),PER=100,LS='csvdb-opts';
+const SAMPLE=`品名,分類,保管場所,数量,購入日,備考
+ノートパソコン 14型,PC,本社 3階 情報システム部,12,2024-04-10,テレワーク用の貸出機。貸出時は管理台帳に氏名と返却予定日を記入し、返却後は初期化してから保管棚に戻すこと。
+レーザープリンター,プリンター,本社 2階 会議室A,1,2022-09-01,トナーは黒のみ。両面印刷に対応。
+カラープリンター,プリンター,大阪支店 1階 受付,1,2023-06-15,用紙はA4とA3。インクの予備は受付横のキャビネットの下段にあり、残り2本になったら総務へ発注を依頼する。
+プロジェクター,映像機器,本社 2階 会議室A,2,2021-11-20,HDMIケーブル付属
+外付けモニター 27型,PC周辺機器,本社 3階 開発部,18,2023-02-08,USB-C接続で給電可能
+Webカメラ,PC周辺機器,本社 3階 情報システム部,8,2020-05-12,"マイク内蔵、フルHD"
+会議用スピーカー,音響機器,大阪支店 2階 会議室B,1,2024-01-25,Bluetooth接続。使用後は必ず充電台に戻す。
+電子黒板,映像機器,名古屋支店 会議室,1,2022-03-30,専用ペン4本。うち1本は反応が弱いため交換待ち。
+シュレッダー,事務機器,本社 1階 総務部,2,2019-08-19,連続使用は10分まで
+ラベルプリンター,プリンター,倉庫,3,2023-10-02,出荷ラベル専用。幅62mmの感熱ロールを使用する。
+iPad 11インチ,タブレット,本社 1階 受付,4,2025-03-14,来客受付アプリをインストール済み
+折りたたみ椅子,家具,倉庫,40,2018-07-07,`;
+let buf=null,fname='',raw=[],head=[],rows=[],keys=[],hits=[],page=0,sort=null,W=0;
+const o={q:'',mode:'and',fit:'wrap',hd:true,enc:'auto',col:-1};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+// 全角/半角、大文字/小文字、ひらがな/カタカナを同じ文字として扱う
+const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
+const words=()=>[...new Set(norm(o.q).split(/\s+/).filter(Boolean))];
+
+function decode(b){
+  const u=new Uint8Array(b);
+  if(o.enc!=='auto')return new TextDecoder(o.enc).decode(u);
+  if(u[0]===255&&u[1]===254)return new TextDecoder('utf-16le').decode(u);
+  if(u[0]===254&&u[1]===255)return new TextDecoder('utf-16be').decode(u);
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(u)}catch{return new TextDecoder('shift_jis').decode(u)}
+}
+function delim(t){
+  const n={',':0,'\t':0,';':0};let q=false;
+  for(let i=0;i<t.length&&i<20000;i++){const c=t[i];if(c==='"')q=!q;else if(!q){if(c==='\n'||c==='\r')break;if(c in n)n[c]++}}
+  return n['\t']>n[',']?'\t':n[';']>n[',']?';':',';
+}
+function parse(t){
+  t=t.replace(/^\ufeff/,'');
+  const d=delim(t),out=[];let r=[],f='',q=false,i=0;const L=t.length;
+  const endRow=()=>{r.push(f);f='';if(r.length>1||r[0].trim()!=='')out.push(r);r=[]};
+  while(i<L){const c=t[i];
+    if(q){const j=t.indexOf('"',i);if(j<0){f+=t.slice(i);i=L;break}f+=t.slice(i,j);if(t[j+1]==='"'){f+='"';i=j+2}else{q=false;i=j+1}}
+    else if(c==='"'&&f===''){q=true;i++}
+    else if(c===d){r.push(f);f='';i++}
+    else if(c==='\n'||c==='\r'){endRow();i+=c==='\r'&&t[i+1]==='\n'?2:1}
+    else{f+=c;i++}}
+  if(f!==''||r.length)endRow();
+  return out;
+}
+function setup(){
+  let n=0;for(const r of raw)if(r.length>n)n=r.length;
+  const h=o.hd&&raw.length?raw[0]:[];
+  head=Array.from({length:n},(_,i)=>(h[i]||'').trim()||'列'+(i+1));
+  rows=o.hd?raw.slice(1):raw;
+  keys=rows.map(r=>r.map(norm));
+  if(o.col>=n)o.col=-1;
+  $('col').innerHTML='<option value="-1">すべての列を検索</option>'+head.map((x,i)=>`<option value="${i}">${esc(x)} だけ</option>`).join('');
+  $('col').value=o.col;
+}
+function load(b,name){
+  buf=b;fname=name;raw=parse(b?decode(b):SAMPLE);sort=null;
+  $('name').textContent=b?name:'見本データを表示中';$('close').hidden=!b;
+  setup();run();
+}
+function run(){
+  const w=words(),c=o.col,and=o.mode==='and';hits=[];
+  for(let i=0;i<rows.length;i++){
+    const t=c<0?keys[i].join('\u0001'):keys[i][c]||'';
+    if(!w.length||(and?w.every(k=>t.includes(k)):w.some(k=>t.includes(k))))hits.push(i);
+  }
+  if(sort){
+    const {c,d}=sort,co=new Intl.Collator('ja',{numeric:true}),num=s=>/^[-+]?[\d,]*\.?\d+$/.test(s)?+s.replace(/,/g,''):NaN;
+    const v=new Map(hits.map(i=>{const s=(rows[i][c]||'').trim();return[i,[s,num(s)]]}));
+    hits.sort((a,b)=>{const[x,m]=v.get(a),[y,n]=v.get(b);if(!x||!y)return x?-1:y?1:a-b;return((m===m&&n===n?m-n:co.compare(x,y))*d)||a-b});
+  }
+  page=0;draw();$('wrap').scrollTop=0;
+}
+function hl(s,w){
+  if(!w.length||!s)return esc(s);
+  const seg=s.match(/[\s\S][\u3099\u309a\uff9e\uff9f]*/gu)||[];let t='';const at=[];
+  seg.forEach((g,i)=>{const n=norm(g);t+=n;for(let k=0;k<n.length;k++)at.push(i)});
+  const on=new Uint8Array(seg.length);let any=false;
+  for(const k of w)for(let p=t.indexOf(k);p>=0;p=t.indexOf(k,p+k.length)){any=true;for(let j=p;j<p+k.length;j++)on[at[j]]=1}
+  if(!any)return esc(s);
+  let h='',m=0;seg.forEach((g,i)=>{if(on[i]!==m){h+=on[i]?'<mark>':'</mark>';m=on[i]}h+=esc(g)});
+  return h+(m?'</mark>':'');
+}
+const cx=document.createElement('canvas').getContext('2d');
+const tw=s=>cx.measureText(s).width;
+let widths=[];
+function measure(){
+  cx.font='15px '+getComputedStyle(document.body).fontFamily;
+  const step=Math.max(1,Math.floor(rows.length/200)),max=W<600?200:300;
+  const want=head.map((h,c)=>{let m=tw(h)+24;for(let i=0;i<rows.length;i+=step)m=Math.max(m,tw((rows[i][c]||'').slice(0,60))+24);return m});
+  widths=want.map(x=>Math.min(max,Math.max(72,x)));
+  const room=W-52,sum=widths.reduce((a,b)=>a+b,0);
+  if(sum<room){
+    let left=room-sum;const need=want.map((x,i)=>Math.max(0,x-widths[i])),nt=need.reduce((a,b)=>a+b,0);
+    widths=widths.map((x,i)=>x+(nt?left*need[i]/nt:left*x/sum));
+  }
+  widths=widths.map(Math.floor);
+}
+function draw(){
+  W=$('wrap').clientWidth;measure();
+  const w=words(),n=hits.length,pages=Math.max(1,Math.ceil(n/PER)),shr=o.fit==='shrink';
+  const tbl=document.querySelector('table');tbl.className=shr?'shrink':'';tbl.style.width=widths.reduce((a,b)=>a+b,52)+'px';
+  $('cg').innerHTML='<col style="width:52px">'+widths.map(x=>`<col style="width:${x}px">`).join('');
+  $('th').innerHTML='<tr><th aria-label="行番号"></th>'+head.map((h,i)=>{const s=sort&&sort.c===i?sort.d:0;return`<th scope="col" aria-sort="${s>0?'ascending':s<0?'descending':'none'}"><button type="button" data-c="${i}">${esc(h)}${s>0?' ▲':s<0?' ▼':''}</button></th>`}).join('')+'</tr>';
+  $('tb').innerHTML=hits.slice(page*PER,page*PER+PER).map(i=>`<tr><td class="n"><button type="button" data-r="${i}" aria-label="${i+1}行目の詳細">${i+1}</button></td>`+head.map((_,c)=>{
+    let s=rows[i][c]||'',st='';
+    if(shr&&s){s=s.replace(/\s*[\r\n]+\s*/g,' ');const a=widths[c]-24,x=tw(s);if(x>a){const z=Math.floor(150*a/x)/10;st=z>=9?` style="font-size:${z}px;white-space:nowrap"`:' style="font-size:9px;line-height:1.35"'}}
+    return`<td${st}>${hl(s,o.col<0||o.col===c?w:[])}</td>`}).join('')+'</tr>').join('');
+  $('count').innerHTML=`<b>${n.toLocaleString()}</b> 件${w.length?` / 全${rows.length.toLocaleString()}件`:''}`;
+  $('none').hidden=n>0;$('none').textContent=rows.length?(w.length>1&&o.mode==='and'?'すべてのキーワードを含む行はありません。ORに切り替えると、どれかを含む行を探せます。':'該当する行はありません。'):'データの行がありません。';
+  $('pager').hidden=pages<2;$('page').textContent=`${page+1} / ${pages}ページ`;$('prev').disabled=!page;$('next').disabled=page>=pages-1;
+  $('clear').hidden=!o.q;
+}
+const say=t=>{$('msg').textContent=t||'';$('msg').hidden=!t};
+const keep=()=>{try{localStorage.setItem(LS,JSON.stringify(o))}catch{}};
+// 開いたCSVをこの端末のブラウザ内にだけ保存する
+const idb=(mode,fn)=>new Promise((ok,ng)=>{const r=indexedDB.open('csvdb',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onerror=()=>ng(r.error);r.onsuccess=()=>{const t=r.result.transaction('f',mode),q=fn(t.objectStore('f'));t.oncomplete=()=>{ok(q.result);r.result.close()};t.onerror=t.onabort=()=>ng(t.error)}});
+const store=async(m,f)=>{try{return await idb(m,f)}catch{return null}};
+const put=(b,n)=>idb('readwrite',s=>s.put({b,n},'cur')).catch(()=>say('この端末に保存できませんでした。今は検索できますが、閉じると消えます。空き容量を確認してください。'));
+function sync(){$('q').value=o.q;$('m-'+o.mode).checked=true;$('f-'+o.fit).checked=true;$('hd').checked=o.hd;$('enc').value=o.enc}
+async function open(f){
+  if(!f)return;say('');
+  if(/\.(xlsx?|numbers)$/i.test(f.name))return say('ExcelやNumbersのファイルは開けません。CSV形式で書き出してから開いてください。');
+  try{
+    const b=await f.arrayBuffer();if(!b.byteLength)return say('ファイルが空です。');
+    Object.assign(o,{q:'',col:-1,enc:'auto'});sync();load(b,f.name);keep();
+    navigator.storage?.persist?.().catch(()=>{});put(b,f.name);
+  }catch{say('ファイルを読み込めませんでした。もう一度選んでください。')}
+}
+$('file').addEventListener('change',e=>{open(e.target.files[0]);e.target.value=''});
+let tm;$('q').addEventListener('input',e=>{o.q=e.target.value;clearTimeout(tm);tm=setTimeout(()=>{run();keep()},rows.length>5000?250:80)});
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)e.target.blur()});
+$('clear').addEventListener('click',()=>{clearTimeout(tm);o.q=$('q').value='';run();keep();$('q').focus()});
+for(const r of document.querySelectorAll('[name=mode]'))r.addEventListener('change',()=>{o.mode=r.value;run();keep()});
+for(const r of document.querySelectorAll('[name=fit]'))r.addEventListener('change',()=>{o.fit=r.value;draw();keep()});
+$('col').addEventListener('change',e=>{o.col=+e.target.value;run();keep()});
+$('hd').addEventListener('change',e=>{o.hd=e.target.checked;sort=null;setup();run();keep()});
+$('enc').addEventListener('change',e=>{o.enc=e.target.value;load(buf,fname);keep()});
+$('th').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const c=+b.dataset.c;sort=!sort||sort.c!==c?{c,d:1}:sort.d>0?{c,d:-1}:null;run()});
+$('tb').addEventListener('click',e=>{
+  const tr=e.target.closest('tr');if(!tr||String(getSelection()))return;
+  const i=+tr.querySelector('button').dataset.r,w=words();$('dt').textContent=`${i+1}行目`;
+  $('dl').innerHTML=head.map((h,c)=>`<dt>${esc(h)}</dt><dd>${hl(rows[i][c]||'',o.col<0||o.col===c?w:[])||'—'}</dd>`).join('');$('dlg').showModal();$('dlg').scrollTop=0});
+$('dx').addEventListener('click',()=>$('dlg').close());
+$('dlg').addEventListener('click',e=>{if(e.target===$('dlg'))$('dlg').close()});
+$('prev').addEventListener('click',()=>{page--;draw();$('wrap').scrollTop=0});
+$('next').addEventListener('click',()=>{page++;draw();$('wrap').scrollTop=0});
+let arm=0;$('close').addEventListener('click',e=>{
+  const b=e.currentTarget;if(!arm){arm=setTimeout(()=>{arm=0;b.textContent='データを消す'},4000);b.textContent='もう一度押すと消去';return}
+  clearTimeout(arm);arm=0;b.textContent='データを消す';store('readwrite',s=>s.delete('cur'));Object.assign(o,{q:'',col:-1,enc:'auto',hd:true});sync();load(null,'');keep()});
+let dg=0;
+addEventListener('dragenter',e=>{e.preventDefault();dg++;$('drop').hidden=false});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('dragleave',()=>{if(--dg<=0){dg=0;$('drop').hidden=true}});
+addEventListener('drop',e=>{e.preventDefault();dg=0;$('drop').hidden=true;open(e.dataTransfer.files[0])});
+const ro=new ResizeObserver(()=>{if(head.length&&$('wrap').clientWidth!==W)draw()});ro.observe($('wrap'));
+document.fonts?.ready.then(()=>head.length&&draw());
+$('save').addEventListener('click',async()=>{
+  const c=s=>/[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s,L=hits.map(i=>head.map((_,k)=>c(rows[i][k]||'')).join(','));
+  if(o.hd)L.unshift(head.map(c).join(','));
+  const f=new File(['\ufeff'+L.join('\r\n')+'\r\n'],(fname.replace(/\.[^.]*$/,'')||'見本')+'_検索結果.csv',{type:'text/csv'});
+  // iPadでは共有シート（「"ファイル"に保存」）、パソコンではダウンロード
+  if(navigator.maxTouchPoints>1&&navigator.canShare?.({files:[f]}))try{return await navigator.share({files:[f]})}catch(e){if(e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+});
+async function start(){
+  try{Object.assign(o,JSON.parse(localStorage.getItem(LS)||'{}'))}catch{}
+  const f=await store('readonly',s=>s.get('cur'));
+  sync();load(f?f.b:null,f?f.n:'');
+}
+start();
+if('serviceWorker' in navigator){
+  $('net').textContent='オフライン準備中…';
+  navigator.serviceWorker.register('sw.js').catch(()=>{$('net').textContent=''});
+  navigator.serviceWorker.ready.then(()=>$('net').textContent='オフラインOK');
+}
+}
+</script></body></html>
