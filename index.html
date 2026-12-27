@@ -91,7 +91,7 @@
     appearance: none;
   }
   #new-task::placeholder { color: var(--muted); opacity: 1; }
-  #add-form button {
+  #add-form button[type="submit"] {
     height: 52px;
     padding: 0 20px;
     border: 0;
@@ -101,6 +101,29 @@
     font-weight: 600;
     white-space: nowrap;
   }
+
+  #voice {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    border: 1px solid var(--control);
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--accent);
+  }
+  #voice[aria-pressed="true"] {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--card);
+  }
+  @media (max-width: 359px) {
+    #new-task { padding: 0 10px; }
+    #add-form button[type="submit"] { padding: 0 16px; }
+  }
+  #voice-message { margin: 0 0 12px; color: var(--muted); font-size: 15px; }
 
   #warning { margin: 0 0 12px; color: var(--danger); font-size: 15px; }
 
@@ -176,8 +199,17 @@
   <form id="add-form" autocomplete="off">
     <input id="new-task" type="text" maxlength="200" enterkeyhint="done"
            placeholder="やることを入力" aria-label="やることを入力">
+    <button type="button" id="voice" aria-label="音声で入力" aria-pressed="false" hidden>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="11" rx="3"/>
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
+      </svg>
+    </button>
     <button type="submit">追加</button>
   </form>
+
+  <p id="voice-message" role="status" hidden></p>
 
   <p id="warning" role="alert" hidden></p>
   <ul id="list" aria-label="やることの一覧"></ul>
@@ -277,6 +309,7 @@
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    cancelVoice();
     const text = input.value.trim();
     if (text) {
       tasks.unshift({ id: newId(), text, done: false });
@@ -319,6 +352,84 @@
     save();
     render();
   });
+
+  // 音声入力。対応しているブラウザでだけマイクボタンを出す
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const voice = $('voice');
+  const KEYBOARD_HINT = 'キーボードのマイクで音声入力してください。';
+  const VOICE_ERRORS = {
+    'no-speech': '声を聞き取れませんでした。もう一度お試しください。',
+    'not-allowed': 'マイクを使えません。ブラウザの設定で許可してください。' + KEYBOARD_HINT,
+    'audio-capture': 'マイクが見つかりません。',
+    'network': '通信できないため、音声入力を使えません。',
+  };
+  let recognition = null; // 動作中の音声認識
+  let voiceTimer = 0;
+
+  function showVoice(listening, message) {
+    clearTimeout(voiceTimer);
+    voice.setAttribute('aria-pressed', String(listening));
+    voice.setAttribute('aria-label', listening ? '音声入力を止める' : '音声で入力');
+    $('voice-message').textContent = message;
+    $('voice-message').hidden = !message;
+  }
+
+  // 聞き取りをやめ、あとから届く結果も無視する
+  function cancelVoice() {
+    const current = recognition;
+    recognition = null;
+    if (current) current.abort();
+    showVoice(false, '');
+  }
+
+  function startVoice() {
+    const current = new Recognition();
+    const before = input.value;
+    let error = '';
+    current.lang = 'ja-JP';
+    current.interimResults = true;
+    current.onresult = (e) => {
+      if (recognition !== current) return;
+      clearTimeout(voiceTimer);
+      const heard = Array.from(e.results, (r) => r[0].transcript).join('');
+      input.value = (before + heard).slice(0, input.maxLength);
+    };
+    current.onerror = (e) => {
+      if (e.error === 'aborted') return;
+      error = VOICE_ERRORS[e.error] || 'ここでは音声入力を使えません。' + KEYBOARD_HINT;
+    };
+    current.onend = () => {
+      if (recognition !== current) return;
+      recognition = null;
+      showVoice(false, error);
+    };
+    recognition = current;
+    showVoice(true, '聞き取り中です。話してください。');
+    // iOSのホーム画面版では、エラーも出ずに反応しないことがある
+    voiceTimer = setTimeout(() => {
+      showVoice(true, '聞き取れないときは、' + KEYBOARD_HINT);
+    }, 7000);
+    try {
+      current.start();
+    } catch {
+      recognition = null;
+      showVoice(false, 'ここでは音声入力を使えません。' + KEYBOARD_HINT);
+    }
+  }
+
+  if (Recognition) {
+    voice.hidden = false;
+    voice.addEventListener('click', () => {
+      if (!recognition) startVoice();
+      else if (voice.getAttribute('aria-pressed') === 'true') {
+        showVoice(false, '');
+        recognition.stop(); // 話し終えた分の結果は受け取る
+      } else {
+        cancelVoice(); // 止まらないときは、もう一度押すと打ち切る
+      }
+    });
+    input.addEventListener('input', cancelVoice); // 手で直し始めたら上書きしない
+  }
 
   // 別のタブで変更されたら表示を合わせる
   window.addEventListener('storage', (e) => {
